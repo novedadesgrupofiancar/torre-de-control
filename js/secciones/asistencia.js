@@ -54,7 +54,10 @@ Modulos.Asistencia = (() => {
       <section class="tarjeta">
         <div class="titulo-bloque">
           <h2>Registro</h2>
-          <button class="btn btn-sec" type="button" id="ir-rrhh">Reporte semanal para RRHH</button>
+          <div class="acciones">
+            <button class="btn btn-sec" type="button" id="as-excel">Exportar a Excel</button>
+            <button class="btn btn-sec" type="button" id="ir-rrhh">Reporte semanal para RRHH</button>
+          </div>
         </div>
         <form class="grid-campos" id="filtros-asistencia">
           ${campo('Agente', `<select name="agente">${opcionesHtml(todos, '', 'Todos')}</select>`)}
@@ -119,6 +122,7 @@ Modulos.Asistencia = (() => {
       pintar();
     }
     v.querySelector('#ir-rrhh').addEventListener('click', () => irA('reportes'));
+    v.querySelector('#as-excel').addEventListener('click', exportarExcel);
     pintar();
   }
 
@@ -194,6 +198,29 @@ Modulos.Asistencia = (() => {
           return `<span class="contador-num${k ? '' : ' cero'}" title="${esc(c[0])}">${valor}</span>`;
         }).join('')}
       </div>`).join('')}` : vacioHtml('Sin registros en el período.');
+  }
+
+  /** Descarga en Excel el Registro tal como está filtrado (agente, evento y fechas) */
+  function exportarExcel() {
+    const f = leerForm(vista.querySelector('#filtros-asistencia'));
+    const filas = filtrar(f, false);
+    if (!filas.length) { aviso('No hay registros con estos filtros para exportar.', 'error'); return; }
+    const fecha = iso => (iso ? fmtFecha(iso) : '');
+    const filtros = [
+      ['Agente', f.agente || 'Todos'],
+      ['Evento', f.evento || 'Todos'],
+      ['Desde', f.desde ? fecha(f.desde) : 'Sin límite'],
+      ['Hasta', f.hasta ? fecha(f.hasta) : 'Sin límite']
+    ];
+    Xlsx.descargar(`Asistencia ${[f.agente, f.evento, f.desde, f.hasta].filter(Boolean).join(' ') || 'completa'}.xlsx`, [{
+      nombre: 'Asistencia',
+      filas: [
+        ...filtros, [],
+        ['Desde', 'Hasta', 'Agente', 'Evento', 'Motivo', 'Tipo de HO', 'Hora de llegada', 'Hora de salida', 'Cantidad de horas', 'Comentario', 'Registrado'],
+        ...filas.map(r => [fecha(r.desde), fecha(r.hasta || r.desde), r.agente, r.evento, r.motivo, r.tipo_ho,
+          r.hora_llegada, r.hora_salida, r.cantidad_horas, r.comentario, fmtFechaHora(r.registrado_en)])
+      ]
+    }]);
   }
 
   return { render };
