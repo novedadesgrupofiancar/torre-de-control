@@ -3,8 +3,10 @@
  * y reporte semanal para RRHH.
  */
 
-const EVENTOS_ASISTENCIA = ['Falta', 'Llegada tarde', 'Se retira antes', 'Recupero de horas', 'Licencia', 'Home office', 'No marcó'];
+const EVENTOS_ASISTENCIA = ['Falta', 'Llegada tarde', 'Se retira antes', 'Recupero de horas', 'Horas extra', 'Licencia', 'Home office', 'No marcó'];
 const TIPOS_HO = ['Excepción', 'Premio', 'Otro'];
+// Eventos que piden "Cantidad de horas" (en horas y minutos, ej. 1:30)
+const EVENTOS_CON_HORAS = ['Horas extra', 'Recupero de horas'];
 
 function registrarAsistencia(d) {
   const fila = Object.assign({ id: nuevoId_(), registrado_en: ahora_() }, camposAsistencia_(d));
@@ -36,10 +38,22 @@ function camposAsistencia_(d) {
     motivo: motivo,
     tipo_ho: evento === 'Home office' ? enLista_(d.tipo_ho, TIPOS_HO, 'tipo de HO') : '',
     hora_llegada: evento === 'Llegada tarde' ? horaHHMM_(d.hora_llegada, 'hora de llegada') : '',
+    hora_salida: evento === 'Se retira antes' ? horaHHMM_(d.hora_salida, 'hora de salida') : '',
+    cantidad_horas: EVENTOS_CON_HORAS.indexOf(evento) >= 0 ? cantidadHoras_(d.cantidad_horas) : '',
     desde: desde,
     hasta: hasta,
     comentario: texto_(d.comentario)
   };
+}
+
+/** Cantidad de horas en horas y minutos: "1:30", "0:45", "10:00" (también acepta "2" = 2:00) */
+function cantidadHoras_(v) {
+  const t = texto_(v, 6);
+  const m = t.match(/^(\d{1,2})(?::([0-5]\d))?$/);
+  if (!m || (Number(m[1]) === 0 && Number(m[2] || 0) === 0)) {
+    throw new Error('Falta o es inválida la cantidad de horas (en horas y minutos, ej. 1:30).');
+  }
+  return Number(m[1]) + ':' + (m[2] || '00');
 }
 
 /** Todos los registros, del más reciente al más viejo */
@@ -60,8 +74,8 @@ function reporteRRHH(fecha) {
     .sort((a, b) => (a.desde + a.agente).localeCompare(b.desde + b.agente));
 
   const titulos = { 'No marcó': 'No marcó', 'Falta': 'Faltas', 'Llegada tarde': 'Llegadas tarde', 'Se retira antes': 'Se retiró antes',
-    'Recupero de horas': 'Recupero de horas', 'Licencia': 'Licencias', 'Home office': 'Home office' };
-  const grupos = ['No marcó', 'Falta', 'Llegada tarde', 'Se retira antes', 'Recupero de horas', 'Licencia', 'Home office'].map(evento => ({
+    'Recupero de horas': 'Recupero de horas', 'Horas extra': 'Horas extra', 'Licencia': 'Licencias', 'Home office': 'Home office' };
+  const grupos = ['No marcó', 'Falta', 'Llegada tarde', 'Se retira antes', 'Recupero de horas', 'Horas extra', 'Licencia', 'Home office'].map(evento => ({
     evento: evento,
     titulo: titulos[evento],
     items: registros.filter(r => r.evento === evento)
@@ -75,6 +89,8 @@ function reporteRRHH(fecha) {
       let linea = '- ' + r.agente + ' · ' + rangoTexto_(r) + ' · Motivo: ' + (r.motivo || '—');
       if (r.tipo_ho) linea += ' · Tipo de HO: ' + r.tipo_ho;
       if (r.hora_llegada) linea += ' · Hora de llegada: ' + r.hora_llegada;
+      if (r.hora_salida) linea += ' · Hora de salida: ' + r.hora_salida;
+      if (r.cantidad_horas) linea += ' · Cantidad de horas: ' + r.cantidad_horas;
       lineas.push(linea);
       lineas.push('  Comentario: ' + (r.comentario || '—'));
     });
@@ -92,11 +108,13 @@ function reporteRRHH(fecha) {
 
 function exportarRRHHExcel(fecha) {
   const r = reporteRRHH(fecha);
-  const encabezados = ['Evento', 'Agente', 'Desde', 'Hasta', 'Motivo', 'Tipo de HO', 'Hora de llegada', 'Comentario', 'Registrado'];
+  const encabezados = ['Evento', 'Agente', 'Desde', 'Hasta', 'Motivo', 'Tipo de HO', 'Hora de llegada', 'Hora de salida',
+    'Cantidad de horas', 'Comentario', 'Registrado'];
   const filas = [];
   r.grupos.forEach(g => g.items.forEach(x => filas.push([
     x.evento, x.agente, fechaCorta_(x.desde), fechaCorta_(x.hasta || x.desde), x.motivo,
-    x.tipo_ho, x.hora_llegada, x.comentario, fechaCorta_(x.registrado_en) + ' ' + x.registrado_en.slice(11, 16)
+    x.tipo_ho, x.hora_llegada, x.hora_salida, x.cantidad_horas, x.comentario,
+    fechaCorta_(x.registrado_en) + ' ' + x.registrado_en.slice(11, 16)
   ])));
   return exportarExcel_('RRHH semanal ' + r.desde + ' al ' + r.hasta, encabezados, filas);
 }

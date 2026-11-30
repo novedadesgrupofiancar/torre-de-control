@@ -66,7 +66,7 @@ Las acciones disponibles están en `ACCIONES`, al principio de `backend/Api.gs`.
 
 | Hoja | Qué guarda |
 |---|---|
-| asistencia | Faltas, llegadas tarde (con hora de llegada), home office, no marcó |
+| asistencia | Faltas, llegadas tarde (con hora de llegada), se retira antes (con hora de salida), recupero de horas y horas extra (con cantidad de horas), licencias, home office, no marcó |
 | issues | Cada issue (se escribe una sola vez) |
 | comentarios_issues | Cada actualización de un issue: comentario, estado y a quién se escaló. El estado actual es el del último registro |
 | redes | Una fila por red en cada monitoreo (agrupadas por `monitoreo_id`) |

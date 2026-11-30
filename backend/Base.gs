@@ -10,14 +10,15 @@ const NOMBRE_PLANILLA = 'Torre de control – Base';
 const NOMBRE_CARPETA_CAPTURAS = 'Torre de control – Capturas';
 const HOJA_CONFIG = 'configuración';
 // Subir este número si se agregan hojas nuevas, para que se creen en la próxima llamada
-const VERSION_BASE = '8';
+const VERSION_BASE = '9';
 
 // Columnas para editar y eliminar registros guardando el historial (se agregan al final de cada hoja)
 const COLUMNAS_HISTORIAL = ['reemplaza_a', 'estado_registro', 'modificado_en'];
 
 // Encabezados de cada hoja (el orden es el de las columnas)
 const HOJAS = {
-  'asistencia': ['id', 'registrado_en', 'agente', 'evento', 'motivo', 'tipo_ho', 'hora_llegada', 'desde', 'hasta', 'comentario'].concat(COLUMNAS_HISTORIAL),
+  // asistencia: cantidad_horas (Horas extra y Recupero de horas) y hora_salida (Se retira antes) se agregaron al final el 2026-11-30
+  'asistencia': ['id', 'registrado_en', 'agente', 'evento', 'motivo', 'tipo_ho', 'hora_llegada', 'desde', 'hasta', 'comentario'].concat(COLUMNAS_HISTORIAL, ['cantidad_horas', 'hora_salida']),
   'issues': ['id', 'registrado_en', 'fecha', 'issue', 'detalles'],
   'comentarios_issues': ['id', 'issue_id', 'registrado_en', 'comentario', 'estado', 'escalado_a'],
   // Columnas agregadas en la etapa 4 (al final, para no mover las existentes): cantidad_sin_responder, muestra_mensaje, muestra_respuesta

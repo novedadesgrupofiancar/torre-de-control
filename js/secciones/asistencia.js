@@ -1,10 +1,13 @@
 /* ===== Sección 3 – Marcas / llegadas tarde / home office / faltas ===== */
 Modulos.Asistencia = (() => {
-  const EVENTOS = ['Falta', 'Llegada tarde', 'Se retira antes', 'Recupero de horas', 'Licencia', 'Home office', 'No marcó'];
+  const EVENTOS = ['Falta', 'Llegada tarde', 'Se retira antes', 'Recupero de horas', 'Horas extra', 'Licencia', 'Home office', 'No marcó'];
   const TIPOS_HO = ['Excepción', 'Premio', 'Otro'];
-  // Columnas del contador por agente
+  // Eventos que piden "Cantidad de horas" (horas y minutos, ej. 1:30)
+  const EVENTOS_CON_HORAS = ['Horas extra', 'Recupero de horas'];
+  // Columnas del contador por agente (Horas extra muestra el total de horas; el resto, cantidad de registros)
   const CONTADOR = [['Llegada tarde', 'Tarde'], ['Se retira antes', 'Se retira'], ['Falta', 'Faltas'],
-    ['Recupero de horas', 'Recupero'], ['Licencia', 'Licencia'], ['Home office', 'HO'], ['No marcó', 'No marcó']];
+    ['Recupero de horas', 'Recupero'], ['Horas extra', 'H. extra'], ['Licencia', 'Licencia'], ['Home office', 'HO'], ['No marcó', 'No marcó']];
+  const SUMA_HORAS = 'Horas extra';
   let vista, registros = [];
   let editando = null; // registro que se está corrigiendo (null = registro nuevo)
 
@@ -28,6 +31,8 @@ Modulos.Asistencia = (() => {
               ${campo('Motivo', `<select name="motivo">${opcionesHtml(conf.listas.motivos, '', 'Sin motivo')}</select>`)}
               ${campo('Tipo de HO', `<select name="tipo_ho">${opcionesHtml(TIPOS_HO, '', 'Elegí el tipo')}</select>`, 'solo-ho', true)}
               ${campo('Hora de llegada', '<input type="time" name="hora_llegada">', 'solo-tarde', true)}
+              ${campo('Hora de salida', '<input type="time" name="hora_salida">', 'solo-salida', true)}
+              ${campo('Cantidad de horas', '<input name="cantidad_horas" placeholder="1:30" inputmode="numeric" pattern="\\d{1,2}(:[0-5]\\d)?" title="Horas y minutos, ej. 1:30">', 'solo-horas', true)}
               ${campo('Desde', `<input type="date" name="desde" required value="${hoyISO()}">`)}
               ${campo('Hasta', `<input type="date" name="hasta" value="${hoyISO()}">`)}
             </div>
@@ -41,7 +46,7 @@ Modulos.Asistencia = (() => {
         <section class="tarjeta">
           <div>
             <h2>Contador por agente</h2>
-            <p class="nota">Cantidad de registros según el agente y las fechas filtradas en el registro.</p>
+            <p class="nota">Cantidad de registros según el agente y las fechas filtradas en el registro. En horas extra, el total de horas.</p>
           </div>
           <div id="contador" class="contador-envoltura"></div>
         </section>
@@ -102,7 +107,8 @@ Modulos.Asistencia = (() => {
         if (![...form.agente.options].some(o => o.value === r.agente)) {
           form.agente.insertAdjacentHTML('beforeend', `<option value="${esc(r.agente)}" data-inactivo>${esc(r.agente)}</option>`);
         }
-        ['agente', 'evento', 'motivo', 'tipo_ho', 'hora_llegada', 'desde', 'comentario'].forEach(n => { form[n].value = r[n] || ''; });
+        ['agente', 'evento', 'motivo', 'tipo_ho', 'hora_llegada', 'hora_salida', 'cantidad_horas', 'desde', 'comentario']
+          .forEach(n => { form[n].value = r[n] || ''; });
         form.hasta.value = r.hasta || r.desde;
       } else form.desde.value = form.hasta.value = hoyISO();
       mostrarCamposSegunEvento(form);
@@ -120,8 +126,24 @@ Modulos.Asistencia = (() => {
     const evento = form.evento.value;
     form.querySelector('.solo-ho').hidden = evento !== 'Home office';
     form.querySelector('.solo-tarde').hidden = evento !== 'Llegada tarde';
+    form.querySelector('.solo-salida').hidden = evento !== 'Se retira antes';
+    form.querySelector('.solo-horas').hidden = !EVENTOS_CON_HORAS.includes(evento);
     form.tipo_ho.required = evento === 'Home office';
     form.hora_llegada.required = evento === 'Llegada tarde';
+    form.hora_salida.required = evento === 'Se retira antes';
+    form.cantidad_horas.required = EVENTOS_CON_HORAS.includes(evento);
+  }
+
+  /** "1:30" → 90 minutos; 90 → "1:30" */
+  const aMinutos = h => { const [hs, ms] = String(h || '0:00').split(':'); return Number(hs) * 60 + Number(ms || 0); };
+  const aHoras = min => Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0');
+
+  function detalle(r) {
+    if (r.tipo_ho) return 'HO: ' + esc(r.tipo_ho);
+    if (r.hora_llegada) return 'Llegó <span class="mono">' + esc(r.hora_llegada) + '</span>';
+    if (r.hora_salida) return 'Salió <span class="mono">' + esc(r.hora_salida) + '</span>';
+    if (r.cantidad_horas) return '<span class="mono">' + esc(r.cantidad_horas) + '</span> h';
+    return '';
   }
 
   /** Filtra por agente, evento y rango (un registro entra si su desde–hasta se superpone con el rango) */
@@ -146,19 +168,20 @@ Modulos.Asistencia = (() => {
           <td>${esc(r.agente)}</td>
           <td><span class="pildora">${esc(r.evento)}</span></td>
           <td>${esc(r.motivo) || '<span class="nota">—</span>'}</td>
-          <td>${r.tipo_ho ? 'HO: ' + esc(r.tipo_ho) : r.hora_llegada ? 'Llegó <span class="mono">' + esc(r.hora_llegada) + '</span>' : ''}</td>
+          <td>${detalle(r)}</td>
           <td class="texto-libre">${esc(r.comentario)}</td>
           <td class="mono nota">${fmtFechaHora(r.registrado_en)}</td>
           <td>${botonesRegistro(r.id)}</td>
         </tr>`).join('')}</tbody>
       </table></div>` : vacioHtml('No hay registros con estos filtros.');
 
-    // El contador usa agente y fechas, pero cuenta todos los eventos
+    // El contador usa agente y fechas, pero cuenta todos los eventos (Horas extra suma los minutos)
     const base = filtrar(f, true);
     const porAgente = {};
     base.forEach(r => {
       porAgente[r.agente] = porAgente[r.agente] || {};
-      porAgente[r.agente][r.evento] = (porAgente[r.agente][r.evento] || 0) + 1;
+      const suma = r.evento === SUMA_HORAS ? aMinutos(r.cantidad_horas) : 1;
+      porAgente[r.agente][r.evento] = (porAgente[r.agente][r.evento] || 0) + suma;
     });
     const nombres = Object.keys(porAgente).sort();
     vista.querySelector('#contador').innerHTML = nombres.length ? `
@@ -167,7 +190,8 @@ Modulos.Asistencia = (() => {
         <strong>${esc(n)}</strong>
         ${CONTADOR.map(c => {
           const k = porAgente[n][c[0]] || 0;
-          return `<span class="contador-num${k ? '' : ' cero'}" title="${esc(c[0])}">${k}</span>`;
+          const valor = c[0] === SUMA_HORAS && k ? aHoras(k) : k;
+          return `<span class="contador-num${k ? '' : ' cero'}" title="${esc(c[0])}">${valor}</span>`;
         }).join('')}
       </div>`).join('')}` : vacioHtml('Sin registros en el período.');
   }

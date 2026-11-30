@@ -36,6 +36,8 @@ const JimenaLogica = (() => {
       if (r.motivo) t += ` · Motivo: ${r.motivo}`;
       if (r.tipo_ho) t += ` · Tipo de HO: ${r.tipo_ho}`;
       if (r.hora_llegada) t += ` · Hora de llegada: ${r.hora_llegada}`;
+      if (r.hora_salida) t += ` · Hora de salida: ${r.hora_salida}`;
+      if (r.cantidad_horas) t += ` · Cantidad de horas: ${r.cantidad_horas}`;
       if (r.comentario) t += `\n  Comentario: ${r.comentario}`;
       return t;
     });
