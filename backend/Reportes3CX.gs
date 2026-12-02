@@ -1,14 +1,47 @@
 /**
  * Reportes de 3CX que llegan por mail (programados en la consola de 3CX).
- * Busca en el Gmail de la cuenta del panel los adjuntos .csv, reconoce cada reporte por sus
- * columnas, guarda el archivo en la carpeta "Torre de control – Reportes 3CX" y lo registra
- * en la hoja "reportes_3cx" para no volver a leerlo. Usa el servicio avanzado de Gmail (solo lectura).
+ * Busca en el Gmail de la cuenta del panel los adjuntos .csv, guarda cada archivo en la carpeta
+ * "Torre de control – Reportes 3CX" y lo registra en la hoja "reportes_3cx" para no volver a leerlo.
+ * Cada reporte se reconoce por su NOMBRE en la consola de 3CX (ver REPORTES_3CX); las columnas
+ * solo se usan como control. Usa el servicio avanzado de Gmail (solo lectura).
  */
 
 const NOMBRE_CARPETA_3CX = 'Torre de control – Reportes 3CX';
 // Se buscan los mails de los últimos días (los ya leídos se saltean)
 const DIAS_BUSQUEDA_MAILS = 30;
-const TIPOS_REPORTE_3CX = ['atendidas', 'conexion', 'salientes'];
+
+/**
+ * Reportes programados en la consola de 3CX: nombre del reporte (sin espacios, tildes ni mayúsculas,
+ * como llega en el nombre del adjunto) → qué es. Si se renombra o se crea un reporte en 3CX, se cambia acá.
+ * Un reporte que no está en esta lista no se usa: aparece como "no reconocido" en Llamadas y conexión.
+ */
+const REPORTES_3CX = {
+  porcentajedellamadasatendidas: 'atendidas',          // % de atendidas del día anterior
+  porcentajedeatendidasmesacumulado: 'atendidas_mes',  // % de atendidas del mes, hasta el día anterior
+  conexiondeagentes: 'conexion',                       // historial de conexión del día anterior
+  salientespordia: 'salientes',                        // salientes del día anterior
+  salientesmesacumulado: 'salientes_mes'               // salientes del mes (no se usa)
+};
+const TIPOS_REPORTE_3CX = ['atendidas', 'atendidas_mes', 'conexion', 'salientes', 'salientes_mes'];
+// Columnas que tiene que traer cada tipo (los acumulados tienen las mismas que el del día)
+const COLUMNAS_DEL_TIPO_3CX = { atendidas_mes: 'atendidas', salientes_mes: 'salientes' };
+
+/** "Porcentajedellamadasatendidas_0212_rw7ZFB5N.csv" → "porcentajedellamadasatendidas" */
+function claveReporte3CX_(adjunto) {
+  return String(adjunto || '').replace(/_\d{4}_[^_]*\.csv$/i, '').replace(/\.csv$/i, '')
+    .toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
+}
+
+/**
+ * Qué es un reporte guardado: por el nombre si llegó por mail; el tipo guardado si se subió a mano.
+ * Devuelve '' si el nombre no está en REPORTES_3CX o si sus columnas no corresponden a ese tipo.
+ */
+function tipoGuardado3CX_(f) {
+  if (f.mensaje_id.indexOf('manual:') === 0) return f.tipo;
+  const tipo = REPORTES_3CX[claveReporte3CX_(f.adjunto)];
+  if (!tipo) return '';
+  return (COLUMNAS_DEL_TIPO_3CX[tipo] || tipo) === f.tipo ? tipo : '';
+}
 
 function obtenerCarpeta3CX_() {
   const props = PropertiesService.getScriptProperties();
@@ -141,10 +174,20 @@ function asegurarActivadorMails3CX_() {
 }
 
 function estadoReportes3CX_() {
-  const filas = leerFilas_('reportes_3cx').filter(f => TIPOS_REPORTE_3CX.indexOf(f.tipo) >= 0);
-  const ultimo = {};
-  filas.forEach(f => { if (!ultimo[f.tipo] || f.fecha_mail > ultimo[f.tipo].fecha_mail) ultimo[f.tipo] = f; });
+  const ultimo = {}, noReconocidos = {};
+  const desdeAvisos = sumarDias_(hoy_(), -DIAS_BUSQUEDA_MAILS);
+  leerFilas_('reportes_3cx').forEach(f => {
+    const tipo = tipoGuardado3CX_(f);
+    if (tipo) {
+      if (!ultimo[tipo] || f.fecha_mail > ultimo[tipo].fecha_mail) ultimo[tipo] = f;
+    } else if (f.archivo_id && f.fecha_mail.slice(0, 10) >= desdeAvisos) {
+      // Reporte de 3CX (por sus columnas) cuyo nombre no está en REPORTES_3CX: no se usa y se avisa
+      const nombre = f.adjunto.replace(/_\d{4}_[^_]*\.csv$/i, '');
+      if (!noReconocidos[nombre] || f.fecha_mail > noReconocidos[nombre]) noReconocidos[nombre] = f.fecha_mail;
+    }
+  });
   return {
+    no_reconocidos: Object.keys(noReconocidos).sort().map(n => ({ nombre: n, ultimo_mail: noReconocidos[n] })),
     horarios_lectura: HORAS_LECTURA_3CX.map(([h, m]) => String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')),
     lectura_automatica: PropertiesService.getScriptProperties().getProperty('ACTIVADOR_MAILS_3CX') === VERSION_ACTIVADOR_3CX,
     ultima_lectura: PropertiesService.getScriptProperties().getProperty('ULTIMA_LECTURA_3CX') || '',
@@ -168,7 +211,8 @@ function reportes3CXDelPeriodo(d) {
   const fallo = PropertiesService.getScriptProperties().getProperty('ERROR_LECTURA_3CX');
   const errorLectura = fallo ? 'Falló la lectura automática de los mails (' + fallo + ').' : '';
   const archivos = leerFilas_('reportes_3cx')
-    .filter(f => tipos.indexOf(f.tipo) >= 0 && f.fecha_datos >= desde && f.fecha_datos <= hasta && f.archivo_id)
+    .map(f => Object.assign({}, f, { tipo: tipoGuardado3CX_(f) }))
+    .filter(f => f.tipo && tipos.indexOf(f.tipo) >= 0 && f.fecha_datos >= desde && f.fecha_datos <= hasta && f.archivo_id)
     .sort((a, b) => (a.fecha_datos + a.fecha_mail).localeCompare(b.fecha_datos + b.fecha_mail))
     .map(f => ({
       id: f.id, tipo: f.tipo, fecha_datos: f.fecha_datos, fecha_mail: f.fecha_mail, nombre: f.adjunto,
