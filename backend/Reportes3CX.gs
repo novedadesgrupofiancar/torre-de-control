@@ -66,11 +66,12 @@ function importarReportes3CX() {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const leidos = {};
-    leerFilas_('reportes_3cx').forEach(f => { leidos[f.mensaje_id + '|' + f.adjunto] = true; });
+    const leidos = {}, mensajesLeidos = {};
+    leerFilas_('reportes_3cx').forEach(f => { leidos[f.mensaje_id + '|' + f.adjunto] = true; mensajesLeidos[f.mensaje_id] = true; });
     const respuesta = Gmail.Users.Messages.list('me', { q: 'has:attachment filename:csv newer_than:' + DIAS_BUSQUEDA_MAILS + 'd', maxResults: 200 });
     const nuevos = [];
-    (respuesta.messages || []).forEach(m => {
+    // Solo se abren los mails que todavía no se leyeron: abrir todos en cada lectura agota la cuota de Gmail
+    (respuesta.messages || []).filter(m => !mensajesLeidos[m.id]).forEach(m => {
       const mensaje = Gmail.Users.Messages.get('me', m.id);
       const fechaMail = Utilities.formatDate(new Date(Number(mensaje.internalDate)), ZONA, 'yyyy-MM-dd HH:mm:ss');
       adjuntosCsv_(mensaje.payload).forEach(a => {
