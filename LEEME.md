@@ -99,6 +99,7 @@ cada registro del historial tiene **Editar** y **Eliminar**. No se borra ninguna
 ## Sección 1 – Llamadas y conexión
 
 - Se cargan los 2 CSV de 3CX (% de llamadas atendidas e historial de conexión), de un día, una semana o un mes. Se procesan en el navegador y se guarda el resultado en la hoja `llamadas`.
+- **Mails de 3CX:** los lee solo un activador diario (07:30 y 09:00, función `leerMails3CXProgramado`, se crea solo). Busca únicamente los mails llegados desde el último leído, guarda cada CSV en Drive y lo anota en `reportes_3cx`. Las pantallas (Llamadas, Campañas, Jimena) y Liga CX leen lo guardado con `reportes3CXDelPeriodo`, que nunca entra a Gmail. Si la lectura automática falla, el error se muestra en Llamadas y conexión.
 - El agente se identifica por el interno ("1234 Nombre Apellido" → 1234) según Configuración; los internos que no están cargados se ignoran. Se ignora la fila "Totals".
 - **% de atendidas:** por cola, ofrecidas = atendidas / %; el total del agente es la suma de atendidas sobre la suma de ofrecidas.
 - **Desconexiones:** solo lunes a viernes y solo cortes entre sesiones del mismo día. Del corte se descuenta lo que cae dentro de los descansos configurados; cuenta si lo que queda supera la tolerancia del agente (Configuración › Horarios; vacío = 5 min).

@@ -61,16 +61,27 @@ function decodificarAdjunto_(datos) {
   return Utilities.base64Decode(b64);
 }
 
-/** Lee los mails nuevos con reportes de 3CX y guarda sus adjuntos. Devuelve el estado. */
+/**
+ * Lee los mails nuevos con reportes de 3CX y guarda sus adjuntos. Devuelve el estado.
+ * Solo la ejecuta el activador de la mañana (y probarLecturaMails3CX desde el editor):
+ * las pantallas y los otros sistemas leen lo guardado en la base, nunca Gmail.
+ */
 function importarReportes3CX() {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const leidos = {}, mensajesLeidos = {};
-    leerFilas_('reportes_3cx').forEach(f => { leidos[f.mensaje_id + '|' + f.adjunto] = true; mensajesLeidos[f.mensaje_id] = true; });
-    const respuesta = Gmail.Users.Messages.list('me', { q: 'has:attachment filename:csv newer_than:' + DIAS_BUSQUEDA_MAILS + 'd', maxResults: 200 });
+    let ultimoMail = '';
+    leerFilas_('reportes_3cx').forEach(f => {
+      leidos[f.mensaje_id + '|' + f.adjunto] = true;
+      mensajesLeidos[f.mensaje_id] = true;
+      if (f.mensaje_id.indexOf('manual:') !== 0 && f.fecha_mail > ultimoMail) ultimoMail = f.fecha_mail;
+    });
+    // Se buscan solo los mails llegados desde el último leído (con 2 días de margen); la primera vez, los últimos 30 días
+    const desde = ultimoMail ? 'after:' + sumarDias_(ultimoMail.slice(0, 10), -2).replace(/-/g, '/') : 'newer_than:' + DIAS_BUSQUEDA_MAILS + 'd';
+    const respuesta = Gmail.Users.Messages.list('me', { q: 'has:attachment filename:csv ' + desde, maxResults: 50 });
     const nuevos = [];
-    // Solo se abren los mails que todavía no se leyeron: abrir todos en cada lectura agota la cuota de Gmail
+    // Los que ya están en la base no se vuelven a abrir
     (respuesta.messages || []).filter(m => !mensajesLeidos[m.id]).forEach(m => {
       const mensaje = Gmail.Users.Messages.get('me', m.id);
       const fechaMail = Utilities.formatDate(new Date(Number(mensaje.internalDate)), ZONA, 'yyyy-MM-dd HH:mm:ss');
@@ -100,11 +111,42 @@ function importarReportes3CX() {
   }
 }
 
+/* ---------- Lectura automática: activador diario a las 07:30 y a las 09:00 (por si el mail se atrasa) ---------- */
+
+const HORAS_LECTURA_3CX = [[7, 30], [9, 0]];
+const VERSION_ACTIVADOR_3CX = '1';
+
+/** La ejecuta el activador. Si falla, deja el error guardado para mostrarlo en Llamadas y conexión. */
+function leerMails3CXProgramado() {
+  const props = PropertiesService.getScriptProperties();
+  try {
+    inicializarBase_();
+    importarReportes3CX();
+    props.deleteProperty('ERROR_LECTURA_3CX');
+  } catch (e) {
+    props.setProperty('ERROR_LECTURA_3CX', ahora_() + ' · ' + (e.message || e));
+  }
+}
+
+/** Crea los activadores la primera vez que se piden reportes (la web app corre con la cuenta del panel) */
+function asegurarActivadorMails3CX_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('ACTIVADOR_MAILS_3CX') === VERSION_ACTIVADOR_3CX) return;
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'leerMails3CXProgramado')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  HORAS_LECTURA_3CX.forEach(([h, m]) => ScriptApp.newTrigger('leerMails3CXProgramado')
+    .timeBased().everyDays(1).atHour(h).nearMinute(m).inTimezone(ZONA).create());
+  props.setProperty('ACTIVADOR_MAILS_3CX', VERSION_ACTIVADOR_3CX);
+}
+
 function estadoReportes3CX_() {
   const filas = leerFilas_('reportes_3cx').filter(f => TIPOS_REPORTE_3CX.indexOf(f.tipo) >= 0);
   const ultimo = {};
   filas.forEach(f => { if (!ultimo[f.tipo] || f.fecha_mail > ultimo[f.tipo].fecha_mail) ultimo[f.tipo] = f; });
   return {
+    horarios_lectura: HORAS_LECTURA_3CX.map(([h, m]) => String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')),
+    lectura_automatica: PropertiesService.getScriptProperties().getProperty('ACTIVADOR_MAILS_3CX') === VERSION_ACTIVADOR_3CX,
     ultima_lectura: PropertiesService.getScriptProperties().getProperty('ULTIMA_LECTURA_3CX') || '',
     ultimo_por_tipo: TIPOS_REPORTE_3CX.map(t => ({
       tipo: t, fecha_mail: ultimo[t] ? ultimo[t].fecha_mail : '', fecha_datos: ultimo[t] ? ultimo[t].fecha_datos : ''
@@ -113,20 +155,18 @@ function estadoReportes3CX_() {
 }
 
 /**
- * Lee los mails nuevos y devuelve el contenido de los reportes cuyos datos caen en el período.
+ * Devuelve el contenido de los reportes guardados cuyos datos caen en el período.
+ * No entra a Gmail: los mails los lee el activador de la mañana. Lo usan Llamadas, Campañas y Liga CX.
  * tipos: lista opcional para pedir solo algunos (ej: ['salientes']).
  */
 function reportes3CXDelPeriodo(d) {
   const desde = fechaISO_(d.desde, 'desde');
   const hasta = fechaISO_(d.hasta, 'hasta');
   const tipos = d.tipos && d.tipos.length ? d.tipos : TIPOS_REPORTE_3CX;
-  let estado, errorLectura = '';
-  try {
-    estado = importarReportes3CX();
-  } catch (e) {
-    errorLectura = 'No se pudieron leer los mails: ' + (e.message || e);
-    estado = estadoReportes3CX_();
-  }
+  try { asegurarActivadorMails3CX_(); } catch (e) { /* si no se pudo crear, se reintenta en el próximo pedido */ }
+  const estado = estadoReportes3CX_();
+  const fallo = PropertiesService.getScriptProperties().getProperty('ERROR_LECTURA_3CX');
+  const errorLectura = fallo ? 'Falló la lectura automática de los mails (' + fallo + ').' : '';
   const archivos = leerFilas_('reportes_3cx')
     .filter(f => tipos.indexOf(f.tipo) >= 0 && f.fecha_datos >= desde && f.fecha_datos <= hasta && f.archivo_id)
     .sort((a, b) => (a.fecha_datos + a.fecha_mail).localeCompare(b.fecha_datos + b.fecha_mail))

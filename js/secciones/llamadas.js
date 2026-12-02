@@ -84,7 +84,7 @@ Modulos.Llamadas = (() => {
     const e = s.r.estado;
     caja.innerHTML = `
       ${s.r.error ? `<p class="pildoras"><span class="pildora pildora-ambar">Error</span><span>${esc(s.r.error)}</span></p>` : ''}
-      <p class="nota mono">Última lectura del mail: ${e.ultima_lectura ? fmtFechaHora(e.ultima_lectura) : 'nunca'}</p>
+      <p class="nota mono">Última lectura del mail: ${e.ultima_lectura ? fmtFechaHora(e.ultima_lectura) : 'nunca'}${e.horarios_lectura ? ` · Los mails se leen solos todos los días a las ${e.horarios_lectura.join(' y a las ')}` : ''}</p>
       <div class="pildoras">${e.ultimo_por_tipo.map(u => u.fecha_mail
         ? `<span class="pildora pildora-verde">${esc(nombres[u.tipo])}: último recibido ${fmtFechaHora(u.fecha_mail)} (datos del ${fmtFecha(u.fecha_datos)})</span>`
         : `<span class="pildora pildora-ambar">${esc(nombres[u.tipo])}: todavía no llegó ningún mail</span>`).join('')}</div>
