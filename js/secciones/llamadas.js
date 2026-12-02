@@ -21,7 +21,8 @@ Modulos.Llamadas = (() => {
         <div><h2>Reportes recibidos por mail</h2>
           <p class="nota">Los reportes diarios de 3CX llegan a la cuenta del panel y se leen solos todas las mañanas.</p></div>
         <div class="acciones" style="justify-content:flex-start">
-          <div style="min-width:200px">${campo('Semana que incluye el día', `<input type="date" id="ll-fecha" value="${sumarDias(hoyISO(), -1)}">`)}</div>
+          <div style="min-width:200px" id="ll-campo-fecha">${campo('Semana que incluye el día', `<input type="date" id="ll-fecha" value="${sumarDias(hoyISO(), -1)}">`)}</div>
+          <div style="min-width:200px" id="ll-campo-mes" hidden>${campo('Mes', '<select id="ll-mes-sel"></select>')}</div>
           <div class="crece"></div>
           <button type="button" class="btn btn-sec" id="ll-actualizar">Actualizar</button>
         </div>
@@ -47,17 +48,18 @@ Modulos.Llamadas = (() => {
       </section>`;
     v.querySelector('#ll-csv').addEventListener('change', e => procesarArchivos(e.target.files));
     v.querySelector('#ll-actualizar').addEventListener('click', cargarDesdeMail);
-    v.querySelector('#ll-fecha').addEventListener('change', () => {
-      cargarDesdeMail();
-      if (!vista.querySelector('#ll-mes').hidden) cargarMes();
-    });
+    v.querySelector('#ll-fecha').addEventListener('change', cargarDesdeMail);
+    v.querySelector('#ll-mes-sel').addEventListener('change', cargarMes);
     v.querySelector('#ll-vistas').addEventListener('click', e => {
       const b = e.target.closest('[data-vista]');
       if (!b) return;
       v.querySelectorAll('#ll-vistas button').forEach(x => x.classList.toggle('activo', x === b));
+      // En "Mes acumulado" el campo de la semana se cambia por el selector de mes
       const mes = b.dataset.vista === 'mes';
       v.querySelector('#ll-resultado').hidden = mes;
       v.querySelector('#ll-mes').hidden = !mes;
+      v.querySelector('#ll-campo-fecha').hidden = mes;
+      v.querySelector('#ll-campo-mes').hidden = !mes;
       if (mes) cargarMes();
     });
     cargarHistorial();
@@ -103,6 +105,7 @@ Modulos.Llamadas = (() => {
     }
     if (!vista.isConnected) return;
     const e = s.r.estado;
+    pintarMeses(e.meses_acumulado || []);
     caja.innerHTML = `
       ${s.r.error ? `<p class="pildoras"><span class="pildora pildora-ambar">Error</span><span>${esc(s.r.error)}</span></p>` : ''}
       ${(e.no_reconocidos || []).map(n => `<p class="pildoras"><span class="pildora pildora-ambar">Llegó un reporte que no reconozco: ${esc(n.nombre)}. No se usó.</span>
@@ -333,26 +336,46 @@ Modulos.Llamadas = (() => {
   }
 
   /**
-   * Vista "Mes acumulado": el último reporte "Porcentaje de atendidas mes acumulado" del mes del día elegido.
+   * Vista "Mes acumulado": el último reporte "Porcentaje de atendidas mes acumulado" del mes elegido en el selector "Mes".
    * Ese reporte llega cada mañana con el mes hasta el día anterior; el que llega el día 1 ya es del mes nuevo
    * (vacío), por eso se toman solo los mails recibidos dentro del mes.
    */
+  /** "2026-11" → "Noviembre 2026" */
+  function nombreDeMes(mes) {
+    const t = new Date(mes + '-15T12:00:00').toLocaleDateString('es-UY', { month: 'long' });
+    return t.charAt(0).toUpperCase() + t.slice(1) + ' ' + mes.slice(0, 4);
+  }
+
+  /** Llena el selector "Mes" con los meses que tienen acumulado (el más reciente primero); conserva la elección */
+  function pintarMeses(meses) {
+    const sel = vista.querySelector('#ll-mes-sel');
+    const elegido = sel.value;
+    sel.innerHTML = meses.length
+      ? meses.map(m => `<option value="${m}"${m === elegido ? ' selected' : ''}>${esc(nombreDeMes(m))}</option>`).join('')
+      : '<option value="">Sin meses con acumulado</option>';
+  }
+
   async function cargarMes() {
     const cont = vista.querySelector('#ll-mes');
-    const fecha = vista.querySelector('#ll-fecha').value || sumarDias(hoyISO(), -1);
-    const mes = fecha.slice(0, 7);
+    const mes = vista.querySelector('#ll-mes-sel').value;
+    if (!mes) {
+      cont.innerHTML = `<section class="tarjeta">${vacioHtml(`Todavía no llegó ningún reporte "${NOMBRES_REPORTES.atendidas_mes}".`)}</section>`;
+      return;
+    }
     const ultimoDia = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate();
     cont.innerHTML = '<section class="tarjeta"><div class="cargando">Leyendo el acumulado del mes…</div></section>';
     let archivo;
     try {
       const r = await api('reportes3CXDelPeriodo', { desde: mes + '-01', hasta: mes + '-' + String(ultimoDia).padStart(2, '0'), tipos: ['atendidas_mes'] });
-      archivo = r.archivos.filter(a => a.fecha_mail.slice(0, 7) === mes).sort((a, b) => a.fecha_mail.localeCompare(b.fecha_mail)).pop();
+      // El mail del día 1 ya trae el mes nuevo vacío: no cuenta
+      archivo = r.archivos.filter(a => a.fecha_mail.slice(0, 7) === mes && a.fecha_mail.slice(8, 10) !== '01')
+        .sort((a, b) => a.fecha_mail.localeCompare(b.fecha_mail)).pop();
     } catch (e) {
       cont.innerHTML = `<section class="tarjeta"><p>No se pudo leer el acumulado del mes.</p><p class="nota">${esc(e.message)}</p></section>`;
       return;
     }
     if (!vista.isConnected) return;
-    const nombreMes = new Date(mes + '-15T12:00:00').toLocaleDateString('es-UY', { month: 'long', year: 'numeric' });
+    const nombreMes = nombreDeMes(mes);
     if (!archivo) {
       cont.innerHTML = `<section class="tarjeta">${vacioHtml(`Todavía no llegó el reporte "${NOMBRES_REPORTES.atendidas_mes}" de ${nombreMes}.`)}</section>`;
       return;
