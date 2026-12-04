@@ -17,7 +17,7 @@ const DIAS_BUSQUEDA_MAILS = 30;
  */
 const REPORTES_3CX = {
   porcentajedellamadasatendidas: 'atendidas',          // % de atendidas del día anterior
-  porcentajedeatendidasmesacumulado: 'atendidas_mes',  // % de atendidas del mes, hasta el día anterior
+  porcentajedeatendidasmesacumulado: 'atendidas_mes',  // % de atendidas del mes (no se usa)
   conexiondeagentes: 'conexion',                       // historial de conexión del día anterior
   salientespordia: 'salientes',                        // salientes del día anterior
   salientesmesacumulado: 'salientes_mes'               // salientes del mes (no se usa)
@@ -174,14 +174,12 @@ function asegurarActivadorMails3CX_() {
 }
 
 function estadoReportes3CX_() {
-  const ultimo = {}, noReconocidos = {}, mesesAcumulado = {};
+  const ultimo = {}, noReconocidos = {};
   const desdeAvisos = sumarDias_(hoy_(), -DIAS_BUSQUEDA_MAILS);
   leerFilas_('reportes_3cx').forEach(f => {
     const tipo = tipoGuardado3CX_(f);
     if (tipo) {
       if (!ultimo[tipo] || f.fecha_mail > ultimo[tipo].fecha_mail) ultimo[tipo] = f;
-      // Meses con acumulado de atendidas (el mail del día 1 ya trae el mes nuevo vacío: no cuenta)
-      if (tipo === 'atendidas_mes' && f.fecha_mail.slice(8, 10) !== '01') mesesAcumulado[f.fecha_mail.slice(0, 7)] = true;
     } else if (f.archivo_id && f.fecha_mail.slice(0, 10) >= desdeAvisos) {
       // Reporte de 3CX (por sus columnas) cuyo nombre no está en REPORTES_3CX: no se usa y se avisa
       const nombre = f.adjunto.replace(/_\d{4}_[^_]*\.csv$/i, '');
@@ -190,7 +188,6 @@ function estadoReportes3CX_() {
   });
   return {
     no_reconocidos: Object.keys(noReconocidos).sort().map(n => ({ nombre: n, ultimo_mail: noReconocidos[n] })),
-    meses_acumulado: Object.keys(mesesAcumulado).sort().reverse(),
     horarios_lectura: HORAS_LECTURA_3CX.map(([h, m]) => String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')),
     lectura_automatica: PropertiesService.getScriptProperties().getProperty('ACTIVADOR_MAILS_3CX') === VERSION_ACTIVADOR_3CX,
     ultima_lectura: PropertiesService.getScriptProperties().getProperty('ULTIMA_LECTURA_3CX') || '',

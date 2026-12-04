@@ -2,10 +2,9 @@
 Modulos.Llamadas = (() => {
   const L = LlamadasLogica;
   let vista, resultado = null, agenteLinea = '', origen = '';
-  // Nombres de los reportes de 3CX tal como están en la consola (los reconoce el backend por el nombre)
+  // Reportes de 3CX que se usan, con su nombre en la consola (los reconoce el backend por el nombre; los acumulados del mes se ignoran)
   const NOMBRES_REPORTES = {
-    atendidas: 'Porcentaje de llamadas atendidas', atendidas_mes: 'Porcentaje de atendidas mes acumulado',
-    conexion: 'Conexión de agentes', salientes: 'Salientes por día', salientes_mes: 'Salientes mes acumulado'
+    atendidas: 'Porcentaje de llamadas atendidas', conexion: 'Conexión de agentes', salientes: 'Salientes por día'
   };
 
   /** La semana va de lunes a domingo: el fin de semana se lee para detectar sesiones sin cerrar */
@@ -21,19 +20,13 @@ Modulos.Llamadas = (() => {
         <div><h2>Reportes recibidos por mail</h2>
           <p class="nota">Los reportes diarios de 3CX llegan a la cuenta del panel y se leen solos todas las mañanas.</p></div>
         <div class="acciones" style="justify-content:flex-start">
-          <div style="min-width:200px" id="ll-campo-fecha">${campo('Semana que incluye el día', `<input type="date" id="ll-fecha" value="${sumarDias(hoyISO(), -1)}">`)}</div>
-          <div style="min-width:200px" id="ll-campo-mes" hidden>${campo('Mes', '<select id="ll-mes-sel"></select>')}</div>
+          <div style="min-width:200px">${campo('Semana que incluye el día', `<input type="date" id="ll-fecha" value="${sumarDias(hoyISO(), -1)}">`)}</div>
           <div class="crece"></div>
           <button type="button" class="btn btn-sec" id="ll-actualizar">Actualizar</button>
         </div>
         <div id="ll-estado-mail" class="lista"><div class="cargando">Leyendo los reportes guardados…</div></div>
       </section>
-      <div class="segmento pestanias" id="ll-vistas">
-        <button type="button" data-vista="semana" class="activo">Semana</button>
-        <button type="button" data-vista="mes">Mes acumulado</button>
-      </div>
       <div id="ll-resultado" class="vista"></div>
-      <div id="ll-mes" class="vista" hidden></div>
       <section class="tarjeta">
         <div><h2>Carga manual</h2>
           <p class="nota">Solo si hace falta: elegí los 2 CSV (% de llamadas atendidas e historial de conexión). Pueden ser de un día, una semana o un mes.</p></div>
@@ -49,19 +42,6 @@ Modulos.Llamadas = (() => {
     v.querySelector('#ll-csv').addEventListener('change', e => procesarArchivos(e.target.files));
     v.querySelector('#ll-actualizar').addEventListener('click', cargarDesdeMail);
     v.querySelector('#ll-fecha').addEventListener('change', cargarDesdeMail);
-    v.querySelector('#ll-mes-sel').addEventListener('change', cargarMes);
-    v.querySelector('#ll-vistas').addEventListener('click', e => {
-      const b = e.target.closest('[data-vista]');
-      if (!b) return;
-      v.querySelectorAll('#ll-vistas button').forEach(x => x.classList.toggle('activo', x === b));
-      // En "Mes acumulado" el campo de la semana se cambia por el selector de mes
-      const mes = b.dataset.vista === 'mes';
-      v.querySelector('#ll-resultado').hidden = mes;
-      v.querySelector('#ll-mes').hidden = !mes;
-      v.querySelector('#ll-campo-fecha').hidden = mes;
-      v.querySelector('#ll-campo-mes').hidden = !mes;
-      if (mes) cargarMes();
-    });
     cargarHistorial();
     await cargarDesdeMail();
   }
@@ -105,7 +85,6 @@ Modulos.Llamadas = (() => {
     }
     if (!vista.isConnected) return;
     const e = s.r.estado;
-    pintarMeses(e.meses_acumulado || []);
     caja.innerHTML = `
       ${s.r.error ? `<p class="pildoras"><span class="pildora pildora-ambar">Error</span><span>${esc(s.r.error)}</span></p>` : ''}
       ${(e.no_reconocidos || []).map(n => `<p class="pildoras"><span class="pildora pildora-ambar">Llegó un reporte que no reconozco: ${esc(n.nombre)}. No se usó.</span>
@@ -333,77 +312,6 @@ Modulos.Llamadas = (() => {
         </summary>
         <pre class="vista-previa" style="margin-top:10px">${esc([c.equipo ? c.equipo.resumen : '', ''].concat(c.agentes.map(a => a.resumen)).join('\n').trim())}</pre>
       </details>`).join('')}</div>` : vacioHtml('Todavía no hay cargas guardadas.');
-  }
-
-  /**
-   * Vista "Mes acumulado": el último reporte "Porcentaje de atendidas mes acumulado" del mes elegido en el selector "Mes".
-   * Ese reporte llega cada mañana con el mes hasta el día anterior; el que llega el día 1 ya es del mes nuevo
-   * (vacío), por eso se toman solo los mails recibidos dentro del mes.
-   */
-  /** "2026-11" → "Noviembre 2026" */
-  function nombreDeMes(mes) {
-    const t = new Date(mes + '-15T12:00:00').toLocaleDateString('es-UY', { month: 'long' });
-    return t.charAt(0).toUpperCase() + t.slice(1) + ' ' + mes.slice(0, 4);
-  }
-
-  /** Llena el selector "Mes" con los meses que tienen acumulado (el más reciente primero); conserva la elección */
-  function pintarMeses(meses) {
-    const sel = vista.querySelector('#ll-mes-sel');
-    const elegido = sel.value;
-    sel.innerHTML = meses.length
-      ? meses.map(m => `<option value="${m}"${m === elegido ? ' selected' : ''}>${esc(nombreDeMes(m))}</option>`).join('')
-      : '<option value="">Sin meses con acumulado</option>';
-  }
-
-  async function cargarMes() {
-    const cont = vista.querySelector('#ll-mes');
-    const mes = vista.querySelector('#ll-mes-sel').value;
-    if (!mes) {
-      cont.innerHTML = `<section class="tarjeta">${vacioHtml(`Todavía no llegó ningún reporte "${NOMBRES_REPORTES.atendidas_mes}".`)}</section>`;
-      return;
-    }
-    const ultimoDia = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate();
-    cont.innerHTML = '<section class="tarjeta"><div class="cargando">Leyendo el acumulado del mes…</div></section>';
-    let archivo;
-    try {
-      const r = await api('reportes3CXDelPeriodo', { desde: mes + '-01', hasta: mes + '-' + String(ultimoDia).padStart(2, '0'), tipos: ['atendidas_mes'] });
-      // El mail del día 1 ya trae el mes nuevo vacío: no cuenta
-      archivo = r.archivos.filter(a => a.fecha_mail.slice(0, 7) === mes && a.fecha_mail.slice(8, 10) !== '01')
-        .sort((a, b) => a.fecha_mail.localeCompare(b.fecha_mail)).pop();
-    } catch (e) {
-      cont.innerHTML = `<section class="tarjeta"><p>No se pudo leer el acumulado del mes.</p><p class="nota">${esc(e.message)}</p></section>`;
-      return;
-    }
-    if (!vista.isConnected) return;
-    const nombreMes = nombreDeMes(mes);
-    if (!archivo) {
-      cont.innerHTML = `<section class="tarjeta">${vacioHtml(`Todavía no llegó el reporte "${NOMBRES_REPORTES.atendidas_mes}" de ${nombreMes}.`)}</section>`;
-      return;
-    }
-    // Se usa el mismo cálculo de % de atendidas que la vista Semana (sin historial de conexión)
-    const r = L.procesar(archivo.texto, '', Estado.config.agentes.filter(a => a.interno), Estado.config.horarios);
-    cont.innerHTML = `
-      <section class="tarjeta">
-        <div class="titulo-bloque">
-          <h2>Atendidas del mes por agente</h2>
-          <span class="pildora pildora-azul">${esc(nombreMes)}, hasta el ${fmtFecha(archivo.fecha_datos)}</span>
-        </div>
-        <p class="nota">Del reporte "${esc(NOMBRES_REPORTES.atendidas_mes)}" recibido el ${fmtFechaHora(archivo.fecha_mail)}.</p>
-        ${r.agentes.length ? `<div class="tabla-envoltura"><table class="tabla">
-          <thead><tr><th>Agente</th><th>% atendidas</th><th class="num">Atendidas / ofrecidas</th></tr></thead>
-          <tbody>${r.agentes.map(a => `<tr>
-            <td><strong>${esc(a.agente)}</strong></td>
-            <td style="min-width:150px"><span class="mono">${L.pctTexto(a.atendidas && a.atendidas.pct)}</span>
-              ${a.atendidas && a.atendidas.pct !== null ? barra(a.atendidas.pct * 100) : ''}</td>
-            <td class="num">${a.atendidas ? `${a.atendidas.atendidas} / ${a.atendidas.ofrecidas}` : '—'}</td>
-          </tr>`).join('')}
-          <tr class="fila-total">
-            <td><strong>Equipo</strong></td>
-            <td><span class="mono">${L.pctTexto(r.equipo.pct)}</span>${r.equipo.pct !== null ? barra(r.equipo.pct * 100, 'verde') : ''}</td>
-            <td class="num">${r.equipo.atendidas} / ${r.equipo.ofrecidas}</td>
-          </tr></tbody>
-        </table></div>` : vacioHtml('El reporte no tiene llamadas de los agentes cargados en Configuración.')}
-      </section>`;
   }
 
   return { render, asegurarCargaSemana };
