@@ -20,7 +20,7 @@ Modulos.Llamadas = (() => {
         <div><h2>Reportes recibidos por mail</h2>
           <p class="nota">Los reportes diarios de 3CX llegan a la cuenta del panel y se leen solos todas las mañanas.</p></div>
         <div class="acciones" style="justify-content:flex-start">
-          <div style="min-width:200px">${campo('Semana que incluye el día', `<input type="date" id="ll-fecha" value="${sumarDias(hoyISO(), -1)}">`)}</div>
+          <div style="min-width:200px">${campo('Día', `<input type="date" id="ll-fecha" value="${sumarDias(hoyISO(), -1)}">`)}</div>
           <div class="crece"></div>
           <button type="button" class="btn btn-sec" id="ll-actualizar">Actualizar</button>
         </div>
@@ -49,7 +49,12 @@ Modulos.Llamadas = (() => {
   /** Pide al backend los reportes guardados de la semana y los procesa */
   async function obtenerSemana(fecha) {
     const sem = semanaDe(fecha);
-    const r = await api('reportes3CXDelPeriodo', { desde: sem.lunes, hasta: sem.domingo, tipos: ['atendidas', 'conexion'], claveFirma: sem.claveFirma });
+    return Object.assign({ sem }, await obtenerPeriodo(sem.lunes, sem.domingo, sem.claveFirma));
+  }
+
+  /** Reportes guardados de un período (un día o una semana), procesados */
+  async function obtenerPeriodo(desde, hasta, claveFirma) {
+    const r = await api('reportes3CXDelPeriodo', { desde, hasta, tipos: ['atendidas', 'conexion'], claveFirma });
     const atendidas = r.archivos.filter(a => a.tipo === 'atendidas');
     const conexion = r.archivos.filter(a => a.tipo === 'conexion');
     let procesado = null;
@@ -59,7 +64,7 @@ Modulos.Llamadas = (() => {
       if (!procesado.agentes.length) procesado = null;
     }
     const firma = r.archivos.map(a => a.id).sort().join(',');
-    return { sem, r, atendidas, conexion, procesado, firma, yaGuardado: !!firma && firma === r.firma_guardada };
+    return { r, atendidas, conexion, procesado, firma, yaGuardado: !!firma && firma === r.firma_guardada };
   }
 
   /** Lo usa el resumen para Jimena: deja guardada la semana si llegaron reportes nuevos */
@@ -76,7 +81,7 @@ Modulos.Llamadas = (() => {
     boton.disabled = true;
     let s;
     try {
-      s = await obtenerSemana(fecha);
+      s = await obtenerPeriodo(fecha, fecha);
     } catch (e) {
       caja.innerHTML = `<p class="pildoras"><span class="pildora pildora-ambar">Error</span><span>${esc(e.message)}</span></p>`;
       return;
@@ -93,12 +98,12 @@ Modulos.Llamadas = (() => {
       <div class="pildoras">${e.ultimo_por_tipo.filter(u => NOMBRES_REPORTES[u.tipo]).map(u => u.fecha_mail
         ? `<span class="pildora pildora-verde">${esc(NOMBRES_REPORTES[u.tipo])}: último recibido ${fmtFechaHora(u.fecha_mail)}</span>`
         : `<span class="pildora pildora-ambar">${esc(NOMBRES_REPORTES[u.tipo])}: todavía no llegó ningún mail</span>`).join('')}</div>
-      <p class="nota">Semana del ${fmtFecha(s.sem.lunes)} al ${fmtFecha(s.sem.domingo)}: ${s.atendidas.length} ${s.atendidas.length === 1 ? 'día' : 'días'} de % atendidas y ${s.conexion.length} de conexión.</p>`;
+      <p class="nota">Día ${fmtFecha(fecha)}: ${s.atendidas.length ? 'llegó' : 'no llegó'} el reporte de % atendidas y ${s.conexion.length ? 'llegó' : 'no llegó'} el de conexión.</p>`;
 
     if (!s.procesado) {
       if (origen !== 'manual') {
         resultado = null;
-        vista.querySelector('#ll-resultado').innerHTML = `<section class="tarjeta">${vacioHtml('Todavía no hay reportes de los dos tipos para esta semana.')}</section>`;
+        vista.querySelector('#ll-resultado').innerHTML = `<section class="tarjeta">${vacioHtml('Todavía no hay reportes de los dos tipos para ' + fmtFecha(fecha) + '.')}</section>`;
       }
       return;
     }
@@ -106,15 +111,8 @@ Modulos.Llamadas = (() => {
     origen = 'mail';
     agenteLinea = resultado.agentes[0].interno;
     pintarResultado();
-    if (!s.yaGuardado) {
-      try {
-        await guardarResultado(resultado, s.sem.claveFirma, s.firma);
-        aviso('Semana actualizada con los reportes recibidos.');
-        cargarHistorial();
-      } catch (err) {
-        aviso('No se pudo guardar la semana: ' + err.message, 'error');
-      }
-    }
+    // La pantalla muestra el día; la semana se sigue guardando aparte para el resumen para Jimena
+    asegurarCargaSemana(fecha).then(cargarHistorial).catch(err => aviso('No se pudo guardar la semana: ' + err.message, 'error'));
   }
 
   async function procesarArchivos(archivos) {
@@ -184,7 +182,7 @@ Modulos.Llamadas = (() => {
       <section class="tarjeta">
         <div class="titulo-bloque">
           <h2>Por agente</h2>
-          <span class="pildora pildora-azul">Del ${fmtFecha(r.desde)} al ${fmtFecha(r.hasta)}</span>
+          <span class="pildora pildora-azul">${r.desde === r.hasta ? 'Día ' + fmtFecha(r.desde) : `Del ${fmtFecha(r.desde)} al ${fmtFecha(r.hasta)}`}</span>
         </div>
         <div class="tabla-envoltura"><table class="tabla">
           <thead><tr><th>Agente</th><th>% atendidas</th><th class="num">Atendidas / ofrecidas</th>

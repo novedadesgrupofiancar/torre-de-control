@@ -98,6 +98,7 @@ cada registro del historial tiene **Editar** y **Eliminar**. No se borra ninguna
 
 ## Sección 1 – Llamadas y conexión
 
+- La pantalla muestra un día (campo "Día", por defecto ayer). La semana de lunes a domingo se guarda aparte en la hoja `llamadas` para el resumen para Jimena.
 - Se cargan los 2 CSV de 3CX (% de llamadas atendidas e historial de conexión), de un día, una semana o un mes. Se procesan en el navegador y se guarda el resultado en la hoja `llamadas`.
 - **Mails de 3CX:** los lee solo un activador diario (07:30 y 09:00, función `leerMails3CXProgramado`, se crea solo). Busca únicamente los mails llegados desde el último leído, guarda cada CSV en Drive y lo anota en `reportes_3cx`. Las pantallas (Llamadas, Campañas, Jimena) y Liga CX leen lo guardado con `reportes3CXDelPeriodo`, que nunca entra a Gmail. Si la lectura automática falla, el error se muestra en Llamadas y conexión.
 - **Cómo se reconoce cada reporte:** por su nombre en la consola de 3CX (constante `REPORTES_3CX` en `backend/Reportes3CX.gs`): Porcentaje de llamadas atendidas (del día), Porcentaje de atendidas mes acumulado, Conexión de agentes, Salientes por día; los acumulados del mes (Porcentaje de atendidas mes acumulado y Salientes mes acumulado) se reconocen y no se usan. Las columnas solo se controlan. Un reporte con otro nombre no se usa y aparece en ámbar en Llamadas y conexión. Si se renombra o se crea un reporte en 3CX, hay que actualizar esa constante.
